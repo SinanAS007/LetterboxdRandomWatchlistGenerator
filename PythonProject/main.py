@@ -1,9 +1,11 @@
+from io import BytesIO
 import random
 import re
 import time
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import cloudscraper
+from PIL import Image
 import streamlit as st
 
 st.set_page_config(
@@ -79,25 +81,43 @@ def get_watchlist(username):
   return movies
 
 
-def fetch_poster_url(film_url):
+def fetch_poster_image(film_url):
   scraper = get_scraper()
   res = scraper.get(film_url)
   html = res.text
+  img_url = None
 
+  # 1. Nach echtem Hochkant-Poster suchen (inkl. escaped Slashes \/ im JSON)
+  clean_html = html.replace("\\/", "/")
   match = re.search(
-      r'https://a\.ltrboxd\.com/resized/film-poster/[^"\'\s]+?\.jpg', html
+      r'https://a\.ltrboxd\.com/resized/film-poster/[^"\'\s]+?\.jpg', clean_html
   )
   if match:
-    return re.sub(
+    img_url = re.sub(
         r"-\d+-\d+-\d+-\d+-crop", "-0-500-0-750-crop", match.group(0)
     )
 
-  soup = BeautifulSoup(html, "html.parser")
-  og = soup.find("meta", property="og:image")
-  if og and og.get("content") and "default-share" not in og["content"]:
-    return og["content"]
+  # 2. Fallback: og:image
+  if not img_url:
+    soup = BeautifulSoup(clean_html, "html.parser")
+    og = soup.find("meta", property="og:image")
+    if og and og.get("content") and "default-share" not in og["content"]:
+      img_url = og["content"]
 
-  return None
+  if not img_url:
+    return None
+
+  img_data = scraper.get(img_url).content
+  pil_img = Image.open(BytesIO(img_data))
+
+  # Falls nur ein breites Banner kam, mittig auf 2:3 Hochkant zuschneiden
+  w, h = pil_img.size
+  if w > h:
+    new_w = int(h * (2 / 3))
+    left = (w - new_w) // 2
+    pil_img = pil_img.crop((left, 0, left + new_w, h))
+
+  return pil_img
 
 
 st.title("🎬 Watchlist Picker")
@@ -141,9 +161,9 @@ if "picked" in st.session_state:
   title, film_url, total = st.session_state["picked"]
   st.caption(f"Zufallsauswahl aus {total} Filmen")
 
-  poster_url = fetch_poster_url(film_url)
-  if poster_url:
-    st.image(poster_url, width=280)
+  poster_img = fetch_poster_image(film_url)
+  if poster_img:
+    st.image(poster_img, width=260)
 
   st.subheader(title)
   st.link_button("Letterboxd ↗", film_url)
