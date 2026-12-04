@@ -6,6 +6,7 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import cloudscraper
 from PIL import Image
+import requests
 import streamlit as st
 
 st.set_page_config(
@@ -106,9 +107,15 @@ def fetch_poster_image(film_url, title=""):
     try:
       clean_title = re.sub(r"\s*\(\d{4}\)\s*$", "", title).strip()
       year_match = re.search(r"\((\d{4})\)", title)
-      api_res = scraper.get(
-          "https://apple.com",
-          params={"term": clean_title, "entity": "movie", "limit": 5},
+      api_url = urljoin("https://itunes.apple.com", "/search")
+      api_res = requests.get(
+          api_url,
+          params={
+              "term": clean_title,
+              "entity": "movie",
+              "country": "us",
+              "limit": 5,
+          },
           timeout=8,
       ).json()
       results = api_res.get("results", [])
@@ -129,7 +136,7 @@ def fetch_poster_image(film_url, title=""):
   if not img_url:
     return None
 
-  img_data = scraper.get(img_url, timeout=8).content
+  img_data = requests.get(img_url, timeout=8).content
   pil_img = Image.open(BytesIO(img_data))
   pil_img = pil_img.resize((260, 390), Image.Resampling.LANCZOS)
   return pil_img
