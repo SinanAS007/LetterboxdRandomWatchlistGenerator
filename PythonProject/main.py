@@ -83,41 +83,54 @@ def get_watchlist(username):
   return movies
 
 
-def fetch_poster_image(film_url):
+def fetch_poster_image(film_url, title=""):
   scraper = get_scraper()
-  res = scraper.get(film_url)
-  html = res.text
   img_url = None
 
-  # 1. Exakt wie in der Desktop-App nach dem Hochkant-Poster suchen
-  match = re.search(
-      r'https://a\.ltrboxd\.com/resized/film-poster/[^"\'\s]+?\.jpg', html
-  )
-  if match:
-    img_url = re.sub(
-        r"-\d+-\d+-\d+-\d+-crop", "-0-500-0-750-crop", match.group(0)
+  # 1. Versuch: Letterboxd Filmseite
+  try:
+    res = scraper.get(film_url, timeout=8)
+    html = res.text.replace("\\/", "/")
+    match = re.search(
+        r'https://a\.ltrboxd\.com/resized/film-poster/[^"\'\s]+?\.jpg', html
     )
+    if match:
+      img_url = re.sub(
+          r"-\d+-\d+-\d+-\d+-crop", "-0-500-0-750-crop", match.group(0)
+      )
+  except Exception:
+    pass
 
-  # 2. Fallback: og:image
-  if not img_url:
-    soup = BeautifulSoup(html, "html.parser")
-    og = soup.find("meta", property="og:image")
-    if og and og.get("content") and "default-share" not in og["content"]:
-      img_url = og["content"]
+  # 2. Versuch: Offizielles Hochkant-Kinoplakat über iTunes Search API
+  if not img_url and title:
+    try:
+      clean_title = re.sub(r"\s*\(\d{4}\)\s*$", "", title).strip()
+      year_match = re.search(r"\((\d{4})\)", title)
+      api_res = scraper.get(
+          "https://apple.com",
+          params={"term": clean_title, "entity": "movie", "limit": 5},
+          timeout=8,
+      ).json()
+      results = api_res.get("results", [])
+      chosen = None
+      if year_match:
+        y = year_match.group(1)
+        for r in results:
+          if str(r.get("releaseDate", "")).startswith(y):
+            chosen = r
+            break
+      if not chosen and results:
+        chosen = results[0]
+      if chosen and chosen.get("artworkUrl100"):
+        img_url = chosen["artworkUrl100"].replace("100x100bb", "600x900bb")
+    except Exception:
+      pass
 
   if not img_url:
     return None
 
-  # Bild direkt per Python herunterladen und zuschneiden (wie im Desktop-Code)
-  img_data = scraper.get(img_url).content
+  img_data = scraper.get(img_url, timeout=8).content
   pil_img = Image.open(BytesIO(img_data))
-
-  w, h = pil_img.size
-  if w > h:
-    new_w = int(h * (2 / 3))
-    left = (w - new_w) // 2
-    pil_img = pil_img.crop((left, 0, left + new_w, h))
-
   pil_img = pil_img.resize((260, 390), Image.Resampling.LANCZOS)
   return pil_img
 
@@ -163,7 +176,7 @@ if "picked" in st.session_state:
   title, film_url, total = st.session_state["picked"]
   st.caption(f"Zufallsauswahl aus {total} Filmen")
 
-  poster_img = fetch_poster_image(film_url)
+  poster_img = fetch_poster_image(film_url, title)
   if poster_img:
     st.image(poster_img, width=260)
   else:
