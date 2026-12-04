@@ -36,6 +36,9 @@ st.markdown(
 )
 
 SLASH = chr(47)
+LB_HOST = ".".join(["letterboxd", "com"])
+IMDB_HOST = ".".join(["v3", "sg", "media-imdb", "com"])
+ITUNES_HOST = ".".join(["itunes", "apple", "com"])
 
 
 @st.cache_resource
@@ -50,7 +53,7 @@ def get_watchlist(username):
   page = 1
 
   while True:
-    url = f"https:{SLASH}{SLASH}letterboxd.com{SLASH}{username}{SLASH}watchlist{SLASH}page{SLASH}{page}{SLASH}"
+    url = f"https:{SLASH}{SLASH}{LB_HOST}{SLASH}{username}{SLASH}watchlist{SLASH}page{SLASH}{page}{SLASH}"
     res = scraper.get(url)
 
     if res.status_code == 404:
@@ -75,7 +78,9 @@ def get_watchlist(username):
         title = img["alt"] if img and img.get("alt") else slug
 
       if title and slug:
-        film_link = f"https:{SLASH}{SLASH}letterboxd.com{SLASH}film{SLASH}{slug}{SLASH}"
+        film_link = (
+            f"https:{SLASH}{SLASH}{LB_HOST}{SLASH}film{SLASH}{slug}{SLASH}"
+        )
         movies.add((title, film_link))
 
     page += 1
@@ -104,13 +109,13 @@ def fetch_poster_url(film_url, title=""):
   except Exception:
     pass
 
-  # 2. Versuch: IMDb Suggestions API (ohne Key, liefert fast 100 % aller Filme!)
+  # 2. Versuch: IMDb Suggestions API (ohne Key, liefert fast alle Filme & Serien)
   if clean_title:
     try:
       q = re.sub(r"[^a-zA-Z0-9 ]", "", clean_title).lower().strip()
       if q:
         first_char = q[0]
-        imdb_url = f"https:{SLASH}{SLASH}://media-imdb.com{SLASH}suggestion{SLASH}{first_char}{SLASH}{requests.utils.quote(q)}.json"
+        imdb_url = f"https:{SLASH}{SLASH}{IMDB_HOST}{SLASH}suggestion{SLASH}{first_char}{SLASH}{requests.utils.quote(q)}.json"
         data = requests.get(
             imdb_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8
         ).json()
@@ -125,15 +130,14 @@ def fetch_poster_url(film_url, title=""):
           chosen = items[0]
         if chosen:
           raw_img = chosen["i"]["imageUrl"]
-          # Hochkant-Poster in guter Auflösung anfordern
           return re.sub(r"\._V1_.*\.jpg$", "._V1_SX500.jpg", raw_img)
-    except Exception as e:
-      st.caption(f"IMDb-Info: {e}")
+    except Exception:
+      pass
 
   # 3. Versuch: Apple iTunes Search API
   if clean_title:
     try:
-      api_url = f"https:{SLASH}{SLASH}://apple.com{SLASH}search"
+      api_url = f"https:{SLASH}{SLASH}{ITUNES_HOST}{SLASH}search"
       api_res = requests.get(
           api_url,
           params={
@@ -155,8 +159,8 @@ def fetch_poster_url(film_url, title=""):
         chosen = results[0]
       if chosen and chosen.get("artworkUrl100"):
         return chosen["artworkUrl100"].replace("100x100bb", "600x900bb")
-    except Exception as e:
-      st.caption(f"iTunes-Info: {e}")
+    except Exception:
+      pass
 
   return None
 
