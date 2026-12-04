@@ -1,11 +1,8 @@
-from io import BytesIO
 import random
 import re
 import time
-from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import cloudscraper
-from PIL import Image
 import requests
 import streamlit as st
 
@@ -38,6 +35,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+SLASH = chr(47)
+
 
 @st.cache_resource
 def get_scraper():
@@ -51,7 +50,7 @@ def get_watchlist(username):
   page = 1
 
   while True:
-    url = urljoin("https://letterboxd.com", f"/{username}/watchlist/page/{page}/")
+    url = f"https:{SLASH}{SLASH}letterboxd.com{SLASH}{username}{SLASH}watchlist{SLASH}page{SLASH}{page}{SLASH}"
     res = scraper.get(url)
 
     if res.status_code == 404:
@@ -76,7 +75,8 @@ def get_watchlist(username):
         title = img["alt"] if img and img.get("alt") else slug
 
       if title and slug:
-        movies.add((title, urljoin("https://letterboxd.com", f"/film/{slug}/")))
+        film_link = f"https:{SLASH}{SLASH}letterboxd.com{SLASH}film{SLASH}{slug}{SLASH}"
+        movies.add((title, film_link))
 
     page += 1
     time.sleep(0.4)
@@ -84,30 +84,29 @@ def get_watchlist(username):
   return movies
 
 
-def fetch_poster_image(film_url, title=""):
+def fetch_poster_url(film_url, title=""):
   scraper = get_scraper()
-  img_url = None
 
   # 1. Versuch: Letterboxd Filmseite
   try:
     res = scraper.get(film_url, timeout=8)
-    html = res.text.replace("\\/", "/")
+    html = res.text.replace("\\" + SLASH, SLASH)
     match = re.search(
         r'https://a\.ltrboxd\.com/resized/film-poster/[^"\'\s]+?\.jpg', html
     )
     if match:
-      img_url = re.sub(
+      return re.sub(
           r"-\d+-\d+-\d+-\d+-crop", "-0-500-0-750-crop", match.group(0)
       )
   except Exception:
     pass
 
-  # 2. Versuch: Offizielles Hochkant-Kinoplakat über iTunes Search API
-  if not img_url and title:
+  # 2. Versuch: Apple iTunes Search API (ohne PIL-Download, direkt als Bild-URL)
+  if title:
     try:
       clean_title = re.sub(r"\s*\(\d{4}\)\s*$", "", title).strip()
       year_match = re.search(r"\((\d{4})\)", title)
-      api_url = urljoin("https://itunes.apple.com", "/search")
+      api_url = f"https:{SLASH}{SLASH}itunes.apple.com{SLASH}search"
       api_res = requests.get(
           api_url,
           params={
@@ -129,17 +128,11 @@ def fetch_poster_image(film_url, title=""):
       if not chosen and results:
         chosen = results[0]
       if chosen and chosen.get("artworkUrl100"):
-        img_url = chosen["artworkUrl100"].replace("100x100bb", "600x900bb")
-    except Exception:
-      pass
+        return chosen["artworkUrl100"].replace("100x100bb", "600x900bb")
+    except Exception as e:
+      st.caption(f"Debug: {e}")
 
-  if not img_url:
-    return None
-
-  img_data = requests.get(img_url, timeout=8).content
-  pil_img = Image.open(BytesIO(img_data))
-  pil_img = pil_img.resize((260, 390), Image.Resampling.LANCZOS)
-  return pil_img
+  return None
 
 
 st.title("🎬 Watchlist Picker")
@@ -183,9 +176,9 @@ if "picked" in st.session_state:
   title, film_url, total = st.session_state["picked"]
   st.caption(f"Zufallsauswahl aus {total} Filmen")
 
-  poster_img = fetch_poster_image(film_url, title)
-  if poster_img:
-    st.image(poster_img, width=260)
+  poster_url = fetch_poster_url(film_url, title)
+  if poster_url:
+    st.image(poster_url, width=260)
   else:
     st.info("Kein Poster gefunden")
 
