@@ -1,3 +1,4 @@
 streamlit
 cloudscraper
 beautifulsoup4
+pillow
