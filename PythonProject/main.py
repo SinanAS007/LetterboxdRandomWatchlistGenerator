@@ -86,6 +86,9 @@ def get_watchlist(username):
 
 def fetch_poster_url(film_url, title=""):
   scraper = get_scraper()
+  clean_title = re.sub(r"\s*\(\d{4}\)\s*$", "", title).strip()
+  year_match = re.search(r"\((\d{4})\)", title)
+  year = year_match.group(1) if year_match else ""
 
   # 1. Versuch: Letterboxd Filmseite
   try:
@@ -101,12 +104,36 @@ def fetch_poster_url(film_url, title=""):
   except Exception:
     pass
 
-  # 2. Versuch: Apple iTunes Search API (ohne PIL-Download, direkt als Bild-URL)
-  if title:
+  # 2. Versuch: IMDb Suggestions API (ohne Key, liefert fast 100 % aller Filme!)
+  if clean_title:
     try:
-      clean_title = re.sub(r"\s*\(\d{4}\)\s*$", "", title).strip()
-      year_match = re.search(r"\((\d{4})\)", title)
-      api_url = f"https:{SLASH}{SLASH}itunes.apple.com{SLASH}search"
+      q = re.sub(r"[^a-zA-Z0-9 ]", "", clean_title).lower().strip()
+      if q:
+        first_char = q[0]
+        imdb_url = f"https:{SLASH}{SLASH}://media-imdb.com{SLASH}suggestion{SLASH}{first_char}{SLASH}{requests.utils.quote(q)}.json"
+        data = requests.get(
+            imdb_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8
+        ).json()
+        items = [d for d in data.get("d", []) if d.get("i", {}).get("imageUrl")]
+        chosen = None
+        if year:
+          for d in items:
+            if str(d.get("y", "")) == year:
+              chosen = d
+              break
+        if not chosen and items:
+          chosen = items[0]
+        if chosen:
+          raw_img = chosen["i"]["imageUrl"]
+          # Hochkant-Poster in guter Auflösung anfordern
+          return re.sub(r"\._V1_.*\.jpg$", "._V1_SX500.jpg", raw_img)
+    except Exception as e:
+      st.caption(f"IMDb-Info: {e}")
+
+  # 3. Versuch: Apple iTunes Search API
+  if clean_title:
+    try:
+      api_url = f"https:{SLASH}{SLASH}://apple.com{SLASH}search"
       api_res = requests.get(
           api_url,
           params={
@@ -119,10 +146,9 @@ def fetch_poster_url(film_url, title=""):
       ).json()
       results = api_res.get("results", [])
       chosen = None
-      if year_match:
-        y = year_match.group(1)
+      if year:
         for r in results:
-          if str(r.get("releaseDate", "")).startswith(y):
+          if str(r.get("releaseDate", "")).startswith(year):
             chosen = r
             break
       if not chosen and results:
@@ -130,7 +156,7 @@ def fetch_poster_url(film_url, title=""):
       if chosen and chosen.get("artworkUrl100"):
         return chosen["artworkUrl100"].replace("100x100bb", "600x900bb")
     except Exception as e:
-      st.caption(f"Debug: {e}")
+      st.caption(f"iTunes-Info: {e}")
 
   return None
 
